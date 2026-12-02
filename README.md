@@ -56,7 +56,7 @@ Fig. 2 is a drawing of Algorithm 1 and is not computed from data. Level 2 also d
 
 Level 2 refits every interface growth rate from its amplitude record and recomputes the tables. It does not repeat the decompositions: these are read from their stored outputs, because their inputs, the twin-difference fields, are too large for this repository (about 1 GB). They are repeated in Level 3.
 
-For the superposition test, Level 2 refits the four interface growth rates of Section 5.4 from their records. The departures of Table 2 and the decomposition of each harmonic need the six twin-difference fields of these runs (215 MB), which are archived on Zenodo [TODO: add the DOI of the archive]. Without them, Level 2 prints their stored output. With them, it recomputes both:
+For the superposition test, Level 2 refits the four interface growth rates of Section 5.4 from their records. The departures of Table 2 and the decomposition of each harmonic need the six twin-difference fields of these runs (215 MB), which are archived on Zenodo, [doi:10.5281/zenodo.24738100](https://doi.org/10.5281/zenodo.24738100). Without them, Level 2 prints their stored output. With them, it recomputes both:
 
 ```bash
 tar xf p1_superposition_exports.tar -C results/superposition_2026-11-25
