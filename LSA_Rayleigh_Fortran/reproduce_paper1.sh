@@ -42,10 +42,10 @@ level2 () {
     echo "== Superposition of two perturbations (Section 5.4, Table 2)"
     superposition
   } 2>&1 | tee figures/paper1_tables.txt
-  "$PY" plotting/plot_campaign_results.py results/campaign_2026-10-09 --outdir figures                    # Fig. 5
-  "$PY" plotting/thesis/make_extra_figures.py results/campaign_2026-10-09 \
-        results/estimators_2026-10-22/weighting_test_output_2026-10-22.txt plotting figures              # Fig. 4
-  "$PY" plotting/thesis/make_dmd_evidence_figures.py $SNAP/analysis plotting figures                      # Figs. 6 and 7
+  "$PY" plotting/thesis/make_dmd_evidence_figures.py $SNAP/analysis plotting figures                      # Fig. 7 (and the dissertation's Fig. 6)
+  "$PY" plotting/paper1/plot_proportionality.py --snapshot $SNAP --outdir figures                         # Fig. 4
+  "$PY" plotting/paper1/plot_campaign_dispersion.py --snapshot $SNAP --outdir figures                     # Fig. 5
+  "$PY" plotting/paper1/plot_dmd_evidence.py --snapshot $SNAP --outdir figures                            # Fig. 6
   "$PY" plotting/paper1/plot_schematics.py                                                                # Figs. 1 and 3
   echo "Tables: figures/paper1_tables.txt. Figures: figures/ (see README.md for the file of each figure)."
 }

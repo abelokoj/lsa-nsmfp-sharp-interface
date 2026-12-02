@@ -14,6 +14,20 @@ The Fortran tools in `src/` do the analysis and write plain text. The Python scr
 | `plot_campaign_gallery.py` | the full figure set of the campaign, including `gallery_field_meas16` (the perturbation-field figure of Chapter 5) |
 | `plot_followup_ch6.py` | figures `ch6_confinement` and `ch6_viscous_ambient` |
 
+## Paper 1 figures (`paper1/`)
+
+These draw the figures of Paper 1 in their published form, and overwrite the dissertation versions of the same names written by the scripts above. `reproduce_paper1.sh 2` runs them.
+
+| Script | What it does |
+|---|---|
+| `paper1/plot_schematics.py` | Figs. 1 and 3, `nsmfp_variants` and `ch3_column_schematic` |
+| `paper1/plot_proportionality.py` | Fig. 4, `ch5_proportionality`, from `results/followup_2026-10-22` |
+| `paper1/plot_campaign_dispersion.py` | Fig. 5, `campaign_dispersion`, with the departures from the confined two-fluid relation (wall at 4 R₀) |
+| `paper1/plot_dmd_evidence.py` | Fig. 6, `ch5_dmd_evidence`, with the departures from the confined two-fluid relation |
+| `paper1/superposition_check.py` | the departures from superposition of Table 2 |
+
+Fig. 7 (`ch5_mode_shapes`) is drawn by `thesis/make_dmd_evidence_figures.py`.
+
 ## Theory and checks
 
 | Script | What it does |
