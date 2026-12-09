@@ -1,7 +1,7 @@
 #!/bin/bash
 # analyse_broadband.sh -- several growth rates from one broadband pair of runs (campaign_broadband.txt).
 #
-# For a run whose deck has ns.radblob3 = M > 0 (M axial harmonics of the box length L = ns.yblob), and its twin <label>.base:
+# For a run whose deck has ns.radblob3 = M > 0 (M axial harmonics of the box length L = ns.yblob), or -M (a mode table of harmonics 1..M, run_all.sh --mode-table), and its twin <label>.base:
 #   1. interface records: run_all.sh has written runs/records/<label>_harmonics/hNN.dat, the amplitude of harmonic n; each unstable harmonic (k_n R0 = 2 pi n R0 / L < 1) is fitted with run_lsa record at k r0 = 2 pi n / L, up to the time at which the total amplitude sum_n a_n first exceeds 0.1 R0 (beyond it the harmonics interact);
 #   2. DMD: the level-set twin difference is exported (run_lsa export --fields L0101) and decomposed in the band |r - r0| < 2 dr over the same time window, keeping all modes in the archive;
 #   3. plotting/broadband_spectrum.py identifies the axial harmonic of each DMD mode and tabulates DMD rate, interface rate and theory (Chandrasekhar, two-fluid viscous) per harmonic, with a figure.
@@ -29,7 +29,7 @@ props_of () {
 for label in "$@"; do
   deck="$RUNROOT/$label/inputs"
   [[ -f "$deck" ]] || { echo "$label: no deck $deck" >&2; continue; }
-  M=$(deckval ns.radblob3 "$deck"); M=${M%%.*}
+  M=$(deckval ns.radblob3 "$deck"); M=${M%%.*}; M=${M#-}
   L=$(deckval ns.yblob "$deck")
   [[ -n "$M" && "$M" -ge 1 ]] || { echo "$label: not a broadband run (ns.radblob3 = ${M:-unset})" >&2; continue; }
   hdir="$RUNROOT/records/${label}_harmonics"

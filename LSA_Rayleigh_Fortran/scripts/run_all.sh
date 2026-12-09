@@ -260,11 +260,12 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
   log "$label: kr0=$kr0 eps=$eps cells=$cells rmax=$rmax periods=$nper ${rest:-}"
 
   # Extra columns after the seventh are options. --twin-of LABEL is handled here; everything else is passed to make_inputs unchanged (for example --safety 0.125, --rho-g 1.225e-4, --mu-g 2.6e-5, --n-waves 8, --eps-cells 0.08), so that a case can vary any generator setting without a new column.
-  extra=""; twin_of=""
+  extra=""; twin_of=""; mode_table=""
   set -- ${rest:-}
   while (( $# > 0 )); do
     case "$1" in
       --twin-of) twin_of="${2:-}"; shift 2 ;;
+      --mode-table) mode_table="${2:-}"; shift 2 ;;
       \#*) break ;;                       # trailing comment
       *) extra="$extra $1"; shift ;;
     esac
@@ -276,6 +277,20 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
   case "$label" in
     *.base) eps_use="0.0" ;;
   esac
+
+  # --mode-table FILE: rows "n w phi" seed harmonic n of the box with amplitude eps*w and phase phi (solver branch lsa/broadband-modes, which reads the table from the run folder when ns.radblob3 = -N). The deck is generated as a broadband deck of N harmonics, so that ns.yblob is the box length, and the sign of ns.radblob3 is turned before the run.
+  # shortcut: the per-harmonic records cover harmonics 1..N, so the table must list exactly those, in order; a table with gaps would need records by harmonic number.
+  nrow=0
+  if [[ -n "$mode_table" ]]; then
+    nrow=$(awk '!/^[[:space:]]*(#|$)/ {i++; if ($1+0 != i) bad=1} END {print (bad || i < 1) ? 0 : i}' "$mode_table" 2>/dev/null || echo 0)
+    if (( nrow < 1 )); then
+      log "$label: FAILED, mode table '$mode_table' is missing or does not list harmonics 1..N in order"
+      printf '%s\t%s\t%s\t%s\t%s\tdeck_failed\t-\t-\t-\n' \
+        "$label" "$kr0" "$eps" "$cells" "$rmax" >> "$SUMMARY"
+      continue
+    fi
+    extra="$extra --broadband $nrow"
+  fi
 
   if [[ -n "$twin_of" ]]; then
     # The twin of an existing perturbed run is made from that run's own deck, with ns.radblob set to zero and nothing else changed. This is the only way to pair a new twin with a perturbed run made earlier, possibly by an older generator: regenerating the deck could differ in a setting that the case line does not record. The twin must also run on the same number of ranks as its partner; the partner's manifest is checked when it has one.
@@ -326,6 +341,12 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
     continue
   fi
 
+  if (( nrow > 0 )); then
+    sed -i "s/^\(ns\.radblob3[[:space:]]*=[[:space:]]*\)[^#]*/\1-$nrow   /" "$deck"
+    mkdir -p "$RUNROOT/$label"
+    cp "$mode_table" "$RUNROOT/$label/broadband_modes.txt"
+  fi
+
   steps=$(advance "$RUNROOT/$label" "$deck" "$label")
 
   # The wavelength is one axial box length and is read back from the deck so
@@ -333,8 +354,8 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
   lambda=$(awk '/^ns.yblob/{print $3; exit}' "$RUNROOT/$label/inputs")
 
   rows=0
-  # A broadband run (ns.radblob3 = M > 0 harmonics of the box, deck ns.yblob = box length) also gets one record per harmonic, in $RECDIR/<label>_harmonics/hNN.dat.
-  nharm=$(awk '/^ns.radblob3/{print int($3); exit}' "$RUNROOT/$label/inputs")
+  # A broadband run (ns.radblob3 = M > 0 harmonics of the box, or -M for a mode table of harmonics 1..M; deck ns.yblob = box length) also gets one record per harmonic, in $RECDIR/<label>_harmonics/hNN.dat.
+  nharm=$(awk '/^ns.radblob3/{m=int($3); print (m < 0) ? -m : m; exit}' "$RUNROOT/$label/inputs")
   if ./bin/dump_amplitude "$RUNROOT/$label" "$lambda" "$record" ${nharm:+$( (( nharm > 1 )) && echo "$nharm")} >/dev/null 2>&1
   then
     # grep -c exits non-zero when it counts 0, so the count is defaulted separately ('|| echo 0' would add a second line).
