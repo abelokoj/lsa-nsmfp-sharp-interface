@@ -71,6 +71,13 @@ if [[ -n "${PACK:-}" ]]; then
   echo "  packing all $NPROCS rank(s) onto one node"
 fi
 
+# Optional node type. CONSTRAINT is passed to sbatch as --constraint, with the node features `sinfo -o "%f %c %N"` lists (on the RCC cluster YEAR2010 to YEAR2026 and amd or intel). Brackets make every node of a task the same type, so a task never runs at the pace of its oldest node: CONSTRAINT='[YEAR2022|YEAR2024|YEAR2025|YEAR2026]' gives the four newest generations. Fewer node types means a longer wait in the queue.
+CON_OPT=()
+if [[ -n "${CONSTRAINT:-}" ]]; then
+  CON_OPT=(--constraint="$CONSTRAINT")
+  echo "  node features: $CONSTRAINT"
+fi
+
 mkdir -p runs/array
 
 # Built once, here, before any task is submitted. Every task of the array shares this working directory, so a build inside a task would delete and rewrite bin/ and build/ while sibling tasks were executing those same binaries. That failure is quiet: the task exits, the sweep runner logs the case as failed, and sacct reports the task COMPLETED.
@@ -92,7 +99,7 @@ DEP_OPT=""
 [[ -n "${DEPEND:-}" ]] && DEP_OPT="--dependency=$DEPEND"
 jobid=$(sbatch --parsable $DEP_OPT --array="1-${NCASE}%${THROTTLE}" \
        --job-name="lsa_$(basename "$CASEFILE" .txt)" \
-       --ntasks="$NPROCS" $PACK_OPT \
+       --ntasks="$NPROCS" $PACK_OPT ${CON_OPT[@]+"${CON_OPT[@]}"} \
        --time="$WALLTIME" \
        --account="$ACCOUNT" \
        --output="runs/array/task-%A_%a.out" \
