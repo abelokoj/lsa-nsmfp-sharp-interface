@@ -27,12 +27,12 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
   extra=""; twin=""
   set -- ${rest:-}
   while (( $# > 0 )); do
-    case "$1" in --twin-of) twin="$2"; shift 2 ;; --mode-table) shift 2 ;; \#*) break ;; *) extra="$extra $1"; shift ;; esac
+    case "$1" in --twin-of) twin="$2"; shift 2 ;; --mode-table|--set|--restart-from) shift 2 ;; \#*) break ;; *) extra="$extra $1"; shift ;; esac
   done
   if [[ -n "$twin" && -n "${line_of[$twin]:-}" ]]; then
     read -r kr0 eps cells rmax nper snaps rest <<< "${line_of[$twin]}"
     extra=""; set -- ${rest:-}
-    while (( $# > 0 )); do case "$1" in --twin-of|--mode-table) shift 2 ;; \#*) break ;; *) extra="$extra $1"; shift ;; esac; done
+    while (( $# > 0 )); do case "$1" in --twin-of|--mode-table|--set|--restart-from) shift 2 ;; \#*) break ;; *) extra="$extra $1"; shift ;; esac; done
   fi
   e="$eps"; [[ "$label" == *.base ]] && e=0.0
   out=$(./bin/make_inputs single --kr0 "$kr0" --eps "$e" --cells-per-r0 "$cells" --rmax "$rmax" \

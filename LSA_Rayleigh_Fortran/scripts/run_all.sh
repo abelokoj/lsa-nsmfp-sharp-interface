@@ -259,13 +259,15 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
 
   log "$label: kr0=$kr0 eps=$eps cells=$cells rmax=$rmax periods=$nper ${rest:-}"
 
-  # Extra columns after the seventh are options. --twin-of LABEL is handled here; everything else is passed to make_inputs unchanged (for example --safety 0.125, --rho-g 1.225e-4, --mu-g 2.6e-5, --n-waves 8, --eps-cells 0.08), so that a case can vary any generator setting without a new column.
-  extra=""; twin_of=""; mode_table=""
+  # Extra columns after the seventh are options. --twin-of LABEL, --mode-table FILE, --set KEY=VALUE and --restart-from LABEL are handled here (see below); everything else is passed to make_inputs unchanged (for example --safety 0.125, --rho-g 1.225e-4, --mu-g 2.6e-5, --n-waves 8, --eps-cells 0.08), so that a case can vary any generator setting without a new column.
+  extra=""; twin_of=""; mode_table=""; restart_from=""; sets=()
   set -- ${rest:-}
   while (( $# > 0 )); do
     case "$1" in
       --twin-of) twin_of="${2:-}"; shift 2 ;;
       --mode-table) mode_table="${2:-}"; shift 2 ;;
+      --set) sets+=("${2:-}"); shift 2 ;;
+      --restart-from) restart_from="${2:-}"; shift 2 ;;
       \#*) break ;;                       # trailing comment
       *) extra="$extra $1"; shift ;;
     esac
@@ -345,6 +347,37 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
     sed -i "s/^\(ns\.radblob3[[:space:]]*=[[:space:]]*\)[^#]*/\1-$nrow   /" "$deck"
     mkdir -p "$RUNROOT/$label"
     cp "$mode_table" "$RUNROOT/$label/broadband_modes.txt"
+  fi
+
+  # --set KEY=VALUE (repeatable) sets a deck line the generator does not know, for example ns.yblob4=14.3 (Paper 5) or ns.yblob6=61 (Paper 6). The line is replaced if the deck has it and appended otherwise. The two runs of a pair must carry the same --set options, apart from the setting being tested.
+  for kv in ${sets[@]+"${sets[@]}"}; do
+    key="${kv%%=*}"; val="${kv#*=}"
+    if [[ -z "$key" || "$key" == "$kv" ]]; then
+      log "$label: WARNING, --set '$kv' is not KEY=VALUE; ignored"
+      continue
+    fi
+    kre="${key//./\\.}"
+    if grep -q "^${kre}[[:space:]]*=" "$deck"; then
+      sed -i "s|^\(${kre}[[:space:]]*=[[:space:]]*\)[^#]*|\1${val}   |" "$deck"
+    else
+      printf '%s = %s\n' "$key" "$val" >> "$deck"
+    fi
+  done
+
+  # --restart-from LABEL starts this run from the newest complete checkpoint of run LABEL (for example the steady jet of Paper 6), copied in before the first launch; advance() then restarts from it as from its own checkpoint. LABEL must have finished first: submit it as an earlier job.
+  if [[ -n "$restart_from" ]] && ! compgen -G "$RUNROOT/$label/chk[0-9]*" >/dev/null; then
+    seed=$(cd "$RUNROOT/$restart_from" 2>/dev/null && for c in chk[0-9]*; do
+             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -f "$c/Header" ]] && printf '%s\n' "$c"
+           done | sort -V | tail -1)
+    if [[ -z "$seed" ]]; then
+      log "$label: FAILED, --restart-from $restart_from but $RUNROOT/$restart_from has no complete checkpoint"
+      printf '%s\t%s\t%s\t%s\t%s\tno_restart\t-\t-\t-\n' \
+        "$label" "$kr0" "$eps" "$cells" "$rmax" >> "$SUMMARY"
+      continue
+    fi
+    mkdir -p "$RUNROOT/$label"
+    cp -r "$RUNROOT/$restart_from/$seed" "$RUNROOT/$label/"
+    log "$label: starts from $restart_from/$seed"
   fi
 
   steps=$(advance "$RUNROOT/$label" "$deck" "$label")
