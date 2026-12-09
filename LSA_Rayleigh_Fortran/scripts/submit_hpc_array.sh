@@ -71,7 +71,7 @@ if [[ -n "${PACK:-}" ]]; then
   echo "  packing all $NPROCS rank(s) onto one node"
 fi
 
-# Optional node type. CONSTRAINT is passed to sbatch as --constraint, with the node features `sinfo -o "%f %c %N"` lists (on the RCC cluster YEAR2010 to YEAR2026 and amd or intel). Brackets make every node of a task the same type, so a task never runs at the pace of its oldest node: CONSTRAINT='[YEAR2022|YEAR2024|YEAR2025|YEAR2026]' gives the four newest generations. Fewer node types means a longer wait in the queue.
+# Optional node type. CONSTRAINT is passed to sbatch as --constraint, with the node features `sinfo -o "%f %c %N"` lists (on the RCC cluster YEAR2010 to YEAR2026 and amd or intel). Brackets make every node of a task the same type, so a task never runs at the pace of its oldest node. The genacc_q partition has nothing newer than YEAR2017 (intel, 28 cores, 60 nodes) and YEAR2018 (amd, 64 cores, 1 node) as of 9 Dec 2026 (`sinfo -p genacc_q -o "%f %c %D"`): CONSTRAINT='[YEAR2017|YEAR2018]' asks for those, and '[YEAR2015|YEAR2017|YEAR2018]' also allows the 2015 nodes. Fewer node types means a longer wait in the queue.
 CON_OPT=()
 if [[ -n "${CONSTRAINT:-}" ]]; then
   CON_OPT=(--constraint="$CONSTRAINT")
