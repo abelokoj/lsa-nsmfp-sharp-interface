@@ -74,12 +74,12 @@ mkdir -p "$RUNROOT" "$DECKDIR" "$RECDIR" "$BUNDLEDIR"
 
 log () { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
-# Deletes all but the newest KEEP_CHK complete checkpoints of one case. A checkpoint counts as complete only if its Header exists (AMReX writes it last), so the one being written at that moment is never touched.
+# Deletes all but the newest KEEP_CHK complete checkpoints of one case. A checkpoint counts as complete only if its Header exists and is not empty (AMReX writes it last), so the one being written at that moment is never touched.
 prune_checkpoints () {
   local dir=$1 keep=${2:-$KEEP_CHK}
   ( cd "$dir" 2>/dev/null || exit 0
     for c in chk[0-9]*; do
-      [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -f "$c/Header" ]] && printf '%s\n' "$c"
+      [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -s "$c/Header" ]] && printf '%s\n' "$c"
     done | sort -V | head -n -"$keep" | while read -r c; do rm -rf -- "$c"; done )
 }
 
@@ -198,10 +198,10 @@ advance () {
   while (( attempt < 200 )); do
     attempt=$(( attempt + 1 ))
     local last restart=""
-    # The newest complete checkpoint. sort -V orders the step numbers numerically, so chk100000 follows chk99950 once the step count gains a digit, where a plain sort would put it first and restart from an older state. A checkpoint is accepted only if its Header exists, because AMReX writes the Header last: a job stopped at its wall-clock limit or pre-empted on backfill2 while writing a checkpoint leaves a directory without one, and restarting from it would abort or read a half-written state.
+    # The newest complete checkpoint. sort -V orders the step numbers numerically, so chk100000 follows chk99950 once the step count gains a digit, where a plain sort would put it first and restart from an older state. A checkpoint is accepted only if its Header exists and is not empty, because AMReX writes the Header last: a job stopped at its wall-clock limit or pre-empted on backfill2 while writing a checkpoint leaves a directory without one, and restarting from it would abort or read a half-written state. A solver killed while writing the Header leaves it empty (p5_tr1_32, 11 Dec 2026: "bad spacedim = 0" on every restart), so -s, not -f.  shortcut: a Header cut off mid-line still passes; check its last line if that is ever seen.
     # Only names that are chk followed by digits are considered, so that a renamed or temporary checkpoint directory (chk00100.old, chk00100.temp) can never be chosen.
     last=$(cd "$dir" && for c in chk[0-9]*; do
-             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -f "$c/Header" ]] \
+             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -s "$c/Header" ]] \
                && printf '%s\n' "$c"
            done | sort -V | tail -1)
     [[ -n "$last" ]] && restart="amr.restart=$last"
@@ -367,7 +367,7 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
   # --restart-from LABEL starts this run from the newest complete checkpoint of run LABEL (for example the steady jet of Paper 6), copied in before the first launch; advance() then restarts from it as from its own checkpoint. LABEL must have finished first: submit it as an earlier job.
   if [[ -n "$restart_from" ]] && ! compgen -G "$RUNROOT/$label/chk[0-9]*" >/dev/null; then
     seed=$(cd "$RUNROOT/$restart_from" 2>/dev/null && for c in chk[0-9]*; do
-             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -f "$c/Header" ]] && printf '%s\n' "$c"
+             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -s "$c/Header" ]] && printf '%s\n' "$c"
            done | sort -V | tail -1)
     if [[ -z "$seed" ]]; then
       log "$label: FAILED, --restart-from $restart_from but $RUNROOT/$restart_from has no complete checkpoint"
