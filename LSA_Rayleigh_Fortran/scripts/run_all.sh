@@ -112,6 +112,20 @@ prune_checkpoints () {
     [[ -n "$ok" ]] && head -n -"$keep" <<< "$ok" | while read -r c; do rm -rf -- "$c"; done )
 }
 
+# Solver output that nothing in this package reads: with every nddataPLT plotfile the solver also writes these (listed from lk2_36_08 on 12 Dec 2026), about a third again of the plotfile volume on a 32-cell grid. Only nddataPLT* feeds the records, figure data and DMD. While the solver runs, the newest of each kind is kept, since it may be being written; once it has stopped, all of them and the contents of temptecplot/ are deleted. JUNK= (empty) keeps everything.
+JUNK="${JUNK-MOF_PLT mat01ls mat02ls refcen01pos refcen02pos slice uniform}"
+prune_junk () {
+  local dir=$1 final=${2:-0}
+  ( cd "$dir" 2>/dev/null || exit 0
+    for p in $JUNK; do
+      compgen -G "${p}[0-9]*" >/dev/null || continue
+      printf '%s\n' "$p"[0-9]* | sort -V | head -n -$(( final ? 0 : 1 )) \
+        | while read -r f; do rm -rf -- "$f"; done
+    done
+    (( final )) && rm -rf temptecplot/* 2>/dev/null
+    true )
+}
+
 if [[ ! -f "$CASEFILE" ]]; then
   log "ERROR: case file '$CASEFILE' not found"
   exit 1
@@ -234,7 +248,7 @@ advance () {
     # stdin is redirected because mpirun would otherwise consume the case
     # file that the main loop is reading, so that only the first case runs.
     # Detached from stdout: this function's stdout is captured by the caller, and a sleeping pruner holding it open would delay every case by up to PRUNE_EVERY seconds.
-    ( while sleep "$PRUNE_EVERY"; do prune_checkpoints "$dir"; done ) </dev/null >/dev/null 2>&1 &
+    ( while sleep "$PRUNE_EVERY"; do prune_checkpoints "$dir"; prune_junk "$dir"; done ) </dev/null >/dev/null 2>&1 &
     local pruner=$!
     ( cd "$dir" && $LAUNCHER $LAUNCHER_OPTS -n "$ranks" \
         "$EXE" inputs $SOLVER_OPTS amr.max_grid_size=$mgs \
@@ -242,6 +256,7 @@ advance () {
         < /dev/null >> solver.out 2>> solver.err )
     kill "$pruner" 2>/dev/null; wait "$pruner" 2>/dev/null
     prune_checkpoints "$dir" "$KEEP_CHK" 1
+    prune_junk "$dir" 1
 
     now=$(grep -h '^STEP' "$dir/solver.out" 2>/dev/null | tail -1 \
           | awk '{print $3}')
