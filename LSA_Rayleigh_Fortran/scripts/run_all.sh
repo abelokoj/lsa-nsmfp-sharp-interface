@@ -74,13 +74,42 @@ mkdir -p "$RUNROOT" "$DECKDIR" "$RECDIR" "$BUNDLEDIR"
 
 log () { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
-# Deletes all but the newest KEEP_CHK complete checkpoints of one case. A checkpoint counts as complete only if its Header exists and is not empty (AMReX writes it last), so the one being written at that moment is never touched.
-prune_checkpoints () {
-  local dir=$1 keep=${2:-$KEEP_CHK}
-  ( cd "$dir" 2>/dev/null || exit 0
+# True if checkpoint directory $1 is complete: its Header is not empty and every FAB file named in its Level_*/*_H headers exists and is longer than the offset recorded for it. A Header alone is not enough: on 12 Dec 2026 (13503578, lk1_72_08) a write that hit the scratch quota left chk00000 with its Header but without some of its data files, and every restart from it aborted ("Couldn't open file", then "convert ... failed"). A checkpoint with no _H files is judged by its Header only, so a layout this does not know is never thrown away.  shortcut: a FAB cut short inside its last record still passes; compare against the box sizes if that is ever seen.
+chk_ok () {
+  local c=$1 h tag f off sz
+  [[ -s "$c/Header" ]] || return 1
+  for h in "$c"/Level_*/*_H; do
+    [[ -e "$h" ]] || continue
+    while read -r tag f off _; do
+      [[ "$tag" == FabOnDisk: ]] || continue
+      sz=$(stat -c %s "${h%/*}/$f" 2>/dev/null) || return 1
+      (( sz > off )) || return 1
+    done < "$h"
+  done
+}
+
+# The complete checkpoints of run directory $1, oldest first. sort -V orders the step numbers numerically, so chk100000 follows chk99950. Only names that are chk followed by digits are considered, so a renamed or temporary directory (chk00100.old) is never chosen.
+complete_checkpoints () {
+  ( cd "$1" 2>/dev/null || exit 0
     for c in chk[0-9]*; do
-      [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -s "$c/Header" ]] && printf '%s\n' "$c"
-    done | sort -V | head -n -"$keep" | while read -r c; do rm -rf -- "$c"; done )
+      [[ "$c" =~ ^chk[0-9]+$ && -d "$c" ]] && chk_ok "$c" && printf '%s\n' "$c"
+    done | sort -V )
+}
+
+# Keeps the newest KEEP_CHK complete checkpoints of one case and deletes the rest. A broken checkpoint is deleted once nothing can still be writing it: when it is older than the newest complete one, and, with $3 = 1 (the solver has stopped), always. The one being written at that moment is never touched while the solver runs.
+prune_checkpoints () {
+  local dir=$1 keep=${2:-$KEEP_CHK} final=${3:-0}
+  ( cd "$dir" 2>/dev/null || exit 0
+    ok=$(complete_checkpoints .)
+    newest=$(tail -1 <<< "$ok")
+    for c in chk[0-9]*; do
+      [[ "$c" =~ ^chk[0-9]+$ && -d "$c" ]] || continue
+      grep -qx -- "$c" <<< "$ok" && continue
+      if (( final )) || [[ -n "$newest" && "$(printf '%s\n' "$c" "$newest" | sort -V | head -1)" == "$c" ]]; then
+        rm -rf -- "$c"
+      fi
+    done
+    [[ -n "$ok" ]] && head -n -"$keep" <<< "$ok" | while read -r c; do rm -rf -- "$c"; done )
 }
 
 if [[ ! -f "$CASEFILE" ]]; then
@@ -198,12 +227,8 @@ advance () {
   while (( attempt < 200 )); do
     attempt=$(( attempt + 1 ))
     local last restart=""
-    # The newest complete checkpoint. sort -V orders the step numbers numerically, so chk100000 follows chk99950 once the step count gains a digit, where a plain sort would put it first and restart from an older state. A checkpoint is accepted only if its Header exists and is not empty, because AMReX writes the Header last: a job stopped at its wall-clock limit or pre-empted on backfill2 while writing a checkpoint leaves a directory without one, and restarting from it would abort or read a half-written state. A solver killed while writing the Header leaves it empty (p5_tr1_32, 11 Dec 2026: "bad spacedim = 0" on every restart), so -s, not -f.  shortcut: a Header cut off mid-line still passes; check its last line if that is ever seen.
-    # Only names that are chk followed by digits are considered, so that a renamed or temporary checkpoint directory (chk00100.old, chk00100.temp) can never be chosen.
-    last=$(cd "$dir" && for c in chk[0-9]*; do
-             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -s "$c/Header" ]] \
-               && printf '%s\n' "$c"
-           done | sort -V | tail -1)
+    # The newest complete checkpoint (chk_ok). A job stopped at its wall-clock limit or pre-empted while writing a checkpoint leaves a directory without a Header, a solver killed while writing the Header leaves it empty (p5_tr1_32, 11 Dec 2026: "bad spacedim = 0" on every restart), and a write that fails on a full disk leaves the Header without all its data files (lk1_72_08, 12 Dec 2026). Restarting from any of these aborts.
+    last=$(complete_checkpoints "$dir" | tail -1)
     [[ -n "$last" ]] && restart="amr.restart=$last"
 
     # stdin is redirected because mpirun would otherwise consume the case
@@ -216,7 +241,7 @@ advance () {
         amr.check_int=$CHECK_INT $restart \
         < /dev/null >> solver.out 2>> solver.err )
     kill "$pruner" 2>/dev/null; wait "$pruner" 2>/dev/null
-    prune_checkpoints "$dir"
+    prune_checkpoints "$dir" "$KEEP_CHK" 1
 
     now=$(grep -h '^STEP' "$dir/solver.out" 2>/dev/null | tail -1 \
           | awk '{print $3}')
@@ -366,9 +391,7 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
 
   # --restart-from LABEL starts this run from the newest complete checkpoint of run LABEL (for example the steady jet of Paper 6), copied in before the first launch; advance() then restarts from it as from its own checkpoint. LABEL must have finished first: submit it as an earlier job.
   if [[ -n "$restart_from" ]] && ! compgen -G "$RUNROOT/$label/chk[0-9]*" >/dev/null; then
-    seed=$(cd "$RUNROOT/$restart_from" 2>/dev/null && for c in chk[0-9]*; do
-             [[ "$c" =~ ^chk[0-9]+$ && -d "$c" && -s "$c/Header" ]] && printf '%s\n' "$c"
-           done | sort -V | tail -1)
+    seed=$(complete_checkpoints "$RUNROOT/$restart_from" | tail -1)
     if [[ -z "$seed" ]]; then
       log "$label: FAILED, --restart-from $restart_from but $RUNROOT/$restart_from has no complete checkpoint"
       printf '%s\t%s\t%s\t%s\t%s\tno_restart\t-\t-\t-\n' \
@@ -425,7 +448,7 @@ while read -r label kr0 eps cells rmax nper snaps rest; do
       "$label" "$kr0" "$eps" "$cells" "$rmax" "$steps" "$tfin" >> "$SUMMARY"
   elif (( rows >= 2 )); then
     rm -f "${record}.partial"            # superseded by the finished record
-    prune_checkpoints "$RUNROOT/$label" "$KEEP_CHK_DONE"   # kept for reference only
+    prune_checkpoints "$RUNROOT/$label" "$KEEP_CHK_DONE" 1   # kept for reference only
     log "$label: complete, $steps steps, $rows snapshots, t=$tfin, record $record"
 
     # The figure data is exported here, while the plotfiles are still present, because this is the only moment at which they are guaranteed to exist. A failure to export is logged and does not fail the case: the growth rate is already secured by the amplitude record, and losing the interface figure of one case is not a reason to mark a completed calculation as failed.
