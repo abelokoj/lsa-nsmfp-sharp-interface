@@ -238,6 +238,8 @@ advance () {
   write_manifest "$dir" "$label" "$mgs" "$ranks"
 
   local prev=-1 now=0 attempt=0
+  # solver.err is appended to across jobs, so only what this job adds is searched for the error (lk2_36_08, 13 Dec 2026: a restart was reported with the quota error of the 12 Dec run).
+  local err0; err0=$(stat -c %s "$dir/solver.err" 2>/dev/null || echo 0)
   while (( attempt < 200 )); do
     attempt=$(( attempt + 1 ))
     local last restart=""
@@ -267,7 +269,7 @@ advance () {
         log "  $label: the solver produced no time steps; see $dir/solver.err" >&2
         if [[ -s "$dir/solver.err" ]]; then
           # Skipped: the X11 and launcher chatter that heads the file and says nothing about the failure.
-          log "  $label: $(grep -vE 'No protocol specified|^ *$' "$dir/solver.err" \
+          log "  $label: $(tail -c +$(( err0 + 1 )) "$dir/solver.err" | grep -vE 'No protocol specified|^ *$' \
                  | grep -iE 'abort|error|fail|expecting|not found' \
                  | head -3 | tr '\n' ' ')" >&2
         fi
