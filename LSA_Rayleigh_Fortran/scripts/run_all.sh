@@ -74,9 +74,9 @@ mkdir -p "$RUNROOT" "$DECKDIR" "$RECDIR" "$BUNDLEDIR"
 
 log () { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
-# True if checkpoint directory $1 is complete: its Header is not empty and every FAB file named in its Level_*/*_H headers exists and is longer than the offset recorded for it. A Header alone is not enough: on 12 Dec 2026 (13503578, lk1_72_08) a write that hit the scratch quota left chk00000 with its Header but without some of its data files, and every restart from it aborted ("Couldn't open file", then "convert ... failed"). A checkpoint with no _H files is judged by its Header only, so a layout this does not know is never thrown away.  shortcut: a FAB cut short inside its last record still passes; compare against the box sizes if that is ever seen.
+# True if checkpoint directory $1 is complete: its Header is not empty and every FAB named in its Level_*/*_H headers is whole, its data file long enough for the FAB header found at the recorded offset plus the box size times the component count times the bytes per value that header gives. A Header alone is not enough: on 12 Dec 2026 (13503578, lk1_72_08) a write that hit the scratch quota left chk00000 with its Header but without some of its data files. A file that merely reaches the offset is not enough either: lk2_36_08 chk00500 and chk01000, written while scratch was full, held data files of 82 to 87 bytes, the FAB header line with no values after it, and every restart aborted with "convert(Real*,...) failed". A checkpoint with no _H files is judged by its Header only, and a data file whose record does not start with a native FAB header by its length only, so a layout this does not know is never thrown away.
 chk_ok () {
-  local c=$1 h tag f off sz
+  local c=$1 h tag f off sz need
   [[ -s "$c/Header" ]] || return 1
   for h in "$c"/Level_*/*_H; do
     [[ -e "$h" ]] || continue
@@ -84,6 +84,17 @@ chk_ok () {
       [[ "$tag" == FabOnDisk: ]] || continue
       sz=$(stat -c %s "${h%/*}/$f" 2>/dev/null) || return 1
       (( sz > off )) || return 1
+      # The FAB header reads "FAB ((8, (...)),(8, (...)))((lo) (hi) (type)) ncomp": 8 bytes per value, then the box and the component count.
+      need=$(tail -c +$(( off + 1 )) "${h%/*}/$f" | head -n 1 | awk -v off="$off" 'NR == 1 {
+        if (substr($0, 1, 4) != "FAB ") { print 0; exit }
+        s = $0; sub(/^FAB \(\(/, "", s); nb = s + 0; i = index($0, ")))")
+        if (!i || nb <= 0) { print -1; exit }
+        r = substr($0, i + 3); gsub(/[()]/, " ", r); k = split(r, w, " ")
+        if (k < 4) { print -1; exit }
+        nd = split(w[1], lo, ","); split(w[2], hi, ","); np = 1
+        for (d = 1; d <= nd; d++) np *= hi[d] - lo[d] + 1
+        print off + length($0) + 1 + np * w[k] * nb }')
+      (( ${need:--1} >= 0 && sz >= need )) || return 1
     done < "$h"
   done
 }
