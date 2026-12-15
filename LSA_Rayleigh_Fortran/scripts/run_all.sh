@@ -70,6 +70,10 @@ KEEP_CHK="${KEEP_CHK:-2}"
 KEEP_CHK_DONE="${KEEP_CHK_DONE:-2}"
 PRUNE_EVERY="${PRUNE_EVERY:-120}"     # seconds between prunes during a run
 
+# Stall guard. On 12 Dec 2026 two solvers restarted from checkpoints cut short by the full scratch fileset hung without writing anything, p5_tr1_32 for 31 h on 36 cores and lk3_24_08 for 16 h on 9, about 1,250 core-hours lost. A solver that writes nothing into its run directory for STALL_SEC seconds is stopped, and the case restarts from its newest complete checkpoint; a stop with no new step since the last attempt ends the case, as any other stall does. The slowest healthy run seen (jet_re100_we3_L60_steady, 14 Dec 2026) wrote to solver.out every 20 s. STALL_SEC=0 turns the guard off.
+STALL_SEC="${STALL_SEC:-3600}"
+STALL_POLL="${STALL_POLL:-60}"        # seconds between checks
+
 mkdir -p "$RUNROOT" "$DECKDIR" "$RECDIR" "$BUNDLEDIR"
 
 log () { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
@@ -263,10 +267,25 @@ advance () {
     # Detached from stdout: this function's stdout is captured by the caller, and a sleeping pruner holding it open would delay every case by up to PRUNE_EVERY seconds.
     ( while sleep "$PRUNE_EVERY"; do prune_checkpoints "$dir"; prune_junk "$dir"; done ) </dev/null >/dev/null 2>&1 &
     local pruner=$!
-    ( cd "$dir" && $LAUNCHER $LAUNCHER_OPTS -n "$ranks" \
+    # exec, so that $! is the launcher itself and the stall guard's signal reaches it (srun and mpirun pass it on to the ranks).
+    ( cd "$dir" && exec $LAUNCHER $LAUNCHER_OPTS -n "$ranks" \
         "$EXE" inputs $SOLVER_OPTS amr.max_grid_size=$mgs \
         amr.check_int=$CHECK_INT $restart \
-        < /dev/null >> solver.out 2>> solver.err )
+        < /dev/null >> solver.out 2>> solver.err ) &
+    local solver=$! t0 cut
+    t0=$(date +%s)
+    while kill -0 "$solver" 2>/dev/null; do
+      sleep "$STALL_POLL"
+      (( STALL_SEC > 0 )) || continue
+      cut=$(( $(date +%s) - STALL_SEC ))
+      (( t0 < cut )) || continue
+      # Anything in the run directory written since the cut (solver.out, a plotfile, a checkpoint) counts as progress.
+      [[ -n "$(find "$dir" -mindepth 1 -maxdepth 1 -newermt "@$cut" -print -quit 2>/dev/null)" ]] && continue
+      log "  $label: nothing written for $STALL_SEC s; stopping the solver to restart from the newest complete checkpoint" >&2
+      kill -TERM "$solver" 2>/dev/null; sleep 30; kill -KILL "$solver" 2>/dev/null
+      break
+    done
+    wait "$solver" 2>/dev/null
     kill "$pruner" 2>/dev/null; wait "$pruner" 2>/dev/null
     prune_checkpoints "$dir" "$KEEP_CHK" 1
     prune_junk "$dir" 1
