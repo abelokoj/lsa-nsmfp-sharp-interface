@@ -63,6 +63,11 @@ def interface_radius(plotfile_dir, level_set_field="L0101", level=0,
             denom = col[i] - col[i + 1]
             f = col[i] / denom if denom != 0 else 0.0
             radius[j] = r[i] + f * (r[i + 1] - r[i])
+            # Frozen side below about 0.01 cell of displacement, see interface_radius in src/interface_mode_mod.f90.
+            h = r[i + 1] - r[i]
+            d1, d2 = abs(col[i]) / h - 0.5, abs(col[i + 1]) / h - 0.5
+            if max(abs(d1), abs(d2)) < 0.02 and min(abs(d1), abs(d2)) < 0.1 * max(abs(d1), abs(d2)):
+                radius[j] = r[i + 1] - (0.5 + d2) * h if abs(d1) < abs(d2) else r[i] + (0.5 + d1) * h
     return float(pf.time), z, radius
 
 

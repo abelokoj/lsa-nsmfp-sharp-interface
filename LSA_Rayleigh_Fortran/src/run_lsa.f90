@@ -27,6 +27,7 @@ program run_lsa
                        fit_log_linear, argsort_real_asc
    use archive_mod
    use record_mod
+   use interface_mode_mod, only: fill_frozen
    implicit none
 
    character(len=32)  :: cmd
@@ -186,14 +187,16 @@ contains
    !> --band H: keep only the rows within H radial cells of the undisturbed interface r = r0, in every component and at every axial station.
    !>
    !> Added 2026-10-08 from the first campaign data. With the level set L0101 as the observable this is the narrow-band state of dissertation eq:4_norm (|phi_bar| < c dx): the raw level-set difference is dominated, away from the interface, by components the redistancing creates that do not grow, and the decomposition then ranks a neutral mode first; the velocity difference carries a second structure of 1-2 % that makes the rate move by several per cent with the rank. In the band |r - r0| < 2 dr the level-set difference gave rank-insensitive rates on meas08, meas16 and sw080_16 (interquartile range over ranks 2-12 of 0.1-0.5 %).
+   !>
+   !> Frozen cells (2026-12-21). While the displacement is below about 0.01 cell the solver leaves the level set on one side of the interface unchanged (see interface_radius), so the twin difference is exactly zero there and equals the displacement on the other side. fill_frozen gives such a cell the value of the other side before the decomposition.
    subroutine apply_band(X, grid, domain)
       real(dp), allocatable, intent(inout) :: X(:,:)
       integer, intent(in) :: grid(3)
       real(dp), intent(in) :: domain(4)
-      real(dp), allocatable :: Y(:,:)
+      real(dp), allocatable :: Y(:,:), w(:)
       logical, allocatable :: keep(:)
       real(dp) :: drr, rc
-      integer :: i, j, c, row, n
+      integer :: i, j, c, row, n, nfill
       if (product(grid) /= size(X, 1) .or. domain(3) <= domain(1)) then
          write(*,'(a)') 'WARNING: --band ignored: grid or domain unknown'
          return
@@ -215,6 +218,12 @@ contains
          write(*,'(a)') 'WARNING: --band selects no rows; ignored'
          return
       end if
+      allocate(w(grid(1)))
+      w = 1.0_dp
+      if (trim(weight) == 'volume') w = [(sqrt(max(domain(1) + (real(i, dp) - 0.5_dp)*drr, tiny(1.0_dp))), i = 1, grid(1))]
+      call fill_frozen(X, keep(1:grid(1)), w, nfill)
+      if (nfill > 0) write(*,'(a,f6.2,a)') 'frozen cells filled: ', &
+         100.0_dp*nfill/(real(n, dp)*size(X, 2)), ' % of the band'
       allocate(Y(n, size(X, 2)))
       do j = 1, size(X, 2)
          Y(:, j) = pack(X(:, j), keep)

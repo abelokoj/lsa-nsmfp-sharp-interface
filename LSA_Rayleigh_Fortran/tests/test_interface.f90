@@ -83,6 +83,22 @@ program test_interface
                  'an exact zero is taken as the interface')
    end block
 
+   call section('frozen side of a small displacement')
+   ! The solver does not move the level set on the side the interface leaves until the displacement exceeds about 0.01 cell. The planted amplitude is 0.008 cell, so every column is frozen on one side and plain interpolation returns half the amplitude.
+   call write_interface(trim(sroot)//'/lsa_if/frozen/nddataPLT00000', &
+                        [3.0_dp, 0.008_dp*RMAX/real(NR,dp), 0.0_dp], 0.0_dp, 0, lo, hi)
+   call interface_radius(trim(sroot)//'/lsa_if/frozen/nddataPLT00000', &
+                         'L0101', t, z, radius, nzr, ierr)
+   call check_close_rel(mode_amplitude(z, radius, lambda, 1), 0.008_dp*RMAX/real(NR,dp), &
+                        1.0e-9_dp, 'amplitude below the cut-off is not halved')
+   block
+      real(dp) :: X(8,1)
+      X(:,1) = [9.0_dp, 0.0_dp, 6.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 5.0_dp]
+      call fill_frozen(X, [.false., .true., .true., .false.], [1.0_dp, 1.0_dp, 2.0_dp, 2.0_dp], nm)
+      call check(all(X(:,1) == [9.0_dp, 3.0_dp, 6.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 5.0_dp]) &
+                 .and. nm == 1, 'only frozen band cells are filled, with the weight of their row')
+   end block
+
    call section('domain not starting at zero')
    ! prob_lo = (0, 5): the axial coordinates must start at 5 + dz/2, not at dz/2. The planted interface uses the absolute z, so an offset axis would shift the phase and the radius comparison would fail.
    call write_interface(trim(sroot)//'/lsa_if/off/nddataPLT00000', &
@@ -182,7 +198,7 @@ contains
       spec = [2.0_dp, 0.0_dp, level]
    end function flat
 
-   !> Write a plotfile whose level set L0101 = r - R(z) is negative in the liquid; R(z) = 1 + amp cos(k z + phase) for a cosine spec, a constant for a flat one.
+   !> Write a plotfile whose level set L0101 = r - R(z) is negative in the liquid; R(z) = 1 + amp cos(k z + phase) for a cosine spec, a constant for a flat one. Kind 3 is the cosine with the level set left at its undisplaced value on the side that the interface moves away from.
    subroutine write_interface(path, spec, time, step, plo, phi, nsplit, &
                               drop_box, big_endian)
       character(len=*), intent(in) :: path
@@ -195,13 +211,14 @@ contains
       call cell_centres(plo(1), phi(1), NR, rc)
       call cell_centres(plo(2), phi(2), NZ, zc)
       do j = 1, NZ
-         if (spec(1) < 1.5_dp) then
+         if (spec(1) < 1.5_dp .or. spec(1) > 2.5_dp) then
             rz = 1.0_dp + spec(2) * cos(KR0 * zc(j) + spec(3))
          else
             rz = spec(3)
          end if
          do i = 1, NR
             d(i, j, 1) = rc(i) - rz
+            if (spec(1) > 2.5_dp .and. (rz > 1.0_dp .eqv. rc(i) < 1.0_dp)) d(i, j, 1) = rc(i) - 1.0_dp
          end do
       end do
       call write_plotfile(path, d, names, time, step, plo, phi, &

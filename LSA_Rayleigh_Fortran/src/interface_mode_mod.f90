@@ -27,7 +27,7 @@ module interface_mode_mod
    private
 
    public :: dp
-   public :: interface_radius, mode_amplitude, amplitude_series
+   public :: interface_radius, fill_frozen, mode_amplitude, amplitude_series
    public :: fit_growth_rate_amp, local_growth_rate, has_converged
 
 contains
@@ -35,6 +35,8 @@ contains
    !> Interface radius r(z) from the zero contour of the level set.
    !>
    !> Linear interpolation of the first sign change in each axial column. Columns with no sign change (interface outside the domain) are set to a negative sentinel rather than a silently wrong value. A cell centre at which the level set is exactly zero is the interface itself; the former test a*b < 0 skipped it and took the next crossing or none. Coordinates are built from prob_lo and prob_hi, not from prob_hi alone.
+   !>
+   !> Frozen side (2026-12-21). The solver treats a cell that holds less than 1 % of the other fluid as pure (VOFTOL_SLOPES in PROBCOMMON.F90). An interface that starts on a cell face and moves by less than about 0.01 cell therefore changes the level set only in the cell it enters; the cell on the other side keeps the distance to the face, h/2, and interpolation between the two returns half the displacement. The level set is a signed distance, so each cell gives the radius on its own: when one of the two is still at h/2 and the other is not, the other one is used.
    subroutine interface_radius(pltdir, ls_field, time, z, radius, nz, ierr)
       character(len=*), intent(in) :: pltdir, ls_field
       real(dp), intent(out) :: time
@@ -44,7 +46,7 @@ contains
       type(plotfile_t) :: pf
       character(len=64) :: want(1)
       integer :: i, j, nr, ihit
-      real(dp) :: denom, f
+      real(dp) :: denom, f, h, d1, d2
       real(dp), allocatable :: r(:)
 
       want(1) = ls_field
@@ -83,11 +85,44 @@ contains
                f = 0.0_dp
             end if
             radius(j) = r(ihit) + f * (r(ihit+1) - r(ihit))
+            h = r(ihit+1) - r(ihit)
+            d1 = abs(pf%data(ihit,j,1))/h - 0.5_dp
+            d2 = abs(pf%data(ihit+1,j,1))/h - 0.5_dp
+            if (max(abs(d1), abs(d2)) < 0.02_dp) then      ! unit slope and interface at the face
+               if (abs(d1) < 0.1_dp*abs(d2)) radius(j) = r(ihit+1) - (0.5_dp + d2)*h
+               if (abs(d2) < 0.1_dp*abs(d1)) radius(j) = r(ihit) + (0.5_dp + d1)*h
+            end if
          end if
       end do
 
       call free_plotfile(pf)
    end subroutine interface_radius
+
+   !> Fill the frozen cells of a twin difference X (radial index fastest): at each station, the cells of the band that are exactly zero while others are not get the mean of the others. w(i) is the row weight already applied to X, one per radial cell; nfill counts the filled cells.
+   subroutine fill_frozen(X, inband, w, nfill)
+      real(dp), intent(inout) :: X(:,:)
+      logical, intent(in) :: inband(:)
+      real(dp), intent(in) :: w(:)
+      integer, intent(out) :: nfill
+      logical :: live(size(inband))
+      real(dp) :: mean
+      integer :: i, k, row, nr
+      nr = size(inband)
+      nfill = 0
+      do k = 1, size(X, 2)
+         do row = 0, size(X, 1) - nr, nr
+            live = inband .and. X(row+1:row+nr, k) /= 0.0_dp
+            if (.not. any(live) .or. count(live) == count(inband)) cycle
+            mean = sum(X(row+1:row+nr, k)/w, mask=live) / real(count(live), dp)
+            do i = 1, nr
+               if (inband(i) .and. .not. live(i)) then
+                  X(row+i, k) = w(i) * mean
+                  nfill = nfill + 1
+               end if
+            end do
+         end do
+      end do
+   end subroutine fill_frozen
 
    !> Amplitude of the `harmonic`-th Fourier component of r(z).
    !>

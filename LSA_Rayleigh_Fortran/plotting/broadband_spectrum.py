@@ -44,6 +44,13 @@ def dmd_modes(archive, nharm, freq_rel=0.1):
     return out
 
 
+def fill_frozen(X):
+    """Give the exactly zero band cells of a level-set difference X[z, r, t] the mean of the nonzero cells of the same station. While the displacement is below about 0.01 cell the solver leaves the level set on one side of the interface unchanged (volume-fraction cut-off VOFTOL_SLOPES), so these zeros are not data."""
+    live = X != 0
+    n = live.sum(axis=1, keepdims=True)
+    return np.where(live, X, X.sum(axis=1, keepdims=True) / np.maximum(n, 1))
+
+
 def harmonic_dmd(export, nharm, zlen, t_max=None, skip_frac=0.1, band=2.0, r0=1.0, tol=1e-10, freq_rel=0.1):
     """Harmonic-resolved DMD of a twin-difference export: for each axial harmonic n, the dominant growing near-stationary rate of the complex Fourier coefficient field c_n(r, t), restricted to the band |r - r0| < band * dr."""
     info = {}
@@ -61,6 +68,7 @@ def harmonic_dmd(export, nharm, zlen, t_max=None, skip_frac=0.1, band=2.0, r0=1.
     dr = (hi_r - lo_r) / nx
     rc = lo_r + (np.arange(nx) + 0.5) * dr
     keep = np.abs(rc - r0) < band * dr if band > 0 else np.ones(nx, bool)
+    X = fill_frozen(X[:, keep])
     zc = lo_z + (np.arange(ny) + 0.5) * (hi_z - lo_z) / ny
     sel = np.ones(nsn, bool) if t_max is None else t <= t_max + 1e-9
     idx = np.where(sel)[0]
@@ -69,7 +77,7 @@ def harmonic_dmd(export, nharm, zlen, t_max=None, skip_frac=0.1, band=2.0, r0=1.
     out = {}
     for n in range(1, nharm + 1):
         k = 2 * np.pi * n / zlen
-        C = np.tensordot(np.exp(-1j * k * zc), X[:, keep][:, :, idx], axes=(0, 0)) * (2.0 / ny)
+        C = np.tensordot(np.exp(-1j * k * zc), X[:, :, idx], axes=(0, 0)) * (2.0 / ny)
         C = C * np.sqrt(rc[keep])[:, None]
         A, B = C[:, :-1], C[:, 1:]
         U, sv, Vh = np.linalg.svd(A, full_matrices=False)
