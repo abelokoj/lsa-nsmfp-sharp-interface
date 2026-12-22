@@ -9,8 +9,13 @@ Usage (from $LSA, or with the export folders copied to the workstation):
   python3 superposition_check.py runs/analysis/sp035_16 runs/analysis/sp070_16 runs/analysis/spsum_16 [out.csv]
 Each folder must hold export/ and export_ls/ as written by the post job (analyse_campaign.sh).
 """
+import os
 import sys
 import numpy as np
+
+for p in ("", ".."):  # frozen.py is in the same folder or the one above
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), p))
+from frozen import fill_frozen  # noqa: E402
 
 G = 2.399963229728653  # golden angle, the phase step of the broadband perturbation (solver_changes/broadband)
 
@@ -62,13 +67,15 @@ def main(a, b, c, out):
         FA, FB, FC = (fields(X[:, :n], gA) for X in (XA, XB, XC))
         lo_r, hi_r, lo_z, hi_z = dom
         L = hi_z - lo_z
-        S = shift_z(FA + FB, G * L / (2 * np.pi), L)
         if kind == "ls":
             nx = gA[0]
             dr = (hi_r - lo_r) / nx
             rc = lo_r + (np.arange(nx) + 0.5) * dr
             band = np.abs(rc - 1.0) <= 2.0 * dr  # two cells either side of the unperturbed interface r = R0
-            FC, S = FC[:, :, band, :], S[:, :, band, :]
+            # frozen cells are corrected in each field before the fields are shifted and added
+            FA, FB, FC = (fill_frozen(F[0][:, band])[None] for F in (FA, FB, FC))
+        S = shift_z(FA + FB, G * L / (2 * np.pi), L)
+        if kind == "ls":
             res["amp"] = np.abs(FC).max(axis=(0, 1, 2))
             # C must carry harmonics 1 and 2 of the box at equal amplitude; a solver built without the broadband change gives harmonic 1 only
             c = np.abs(np.fft.rfft(FC[0, :, :, 0].mean(axis=1)))

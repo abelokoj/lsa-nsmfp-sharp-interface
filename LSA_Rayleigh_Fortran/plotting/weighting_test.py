@@ -18,6 +18,9 @@ ANALYSIS_DIR is runs/analysis on the cluster. Needs numpy only.
 import os, sys
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from frozen import fill_frozen  # noqa: E402
+
 def keyvals(path):
     d = {}
     for line in open(path):
@@ -74,7 +77,7 @@ def case(adir, label, lambdas=(0.0, 0.01, 0.1, 1.0, 10.0, 100.0)):
     delta = 4 * dr
     wl = np.sqrt(Rr[band] / delta)
     U = Xu[:, sl] * wu[:, None]
-    L = Xl[band][:, sl] * wl[:, None]
+    L = fill_frozen(Xl[band][:, sl].reshape(ny, -1, n)).reshape(-1, n) * wl[:, None]
     out = []
     for lam in lambdas:
         X = U if lam == 0 else np.vstack([U, np.sqrt(lam) * L])

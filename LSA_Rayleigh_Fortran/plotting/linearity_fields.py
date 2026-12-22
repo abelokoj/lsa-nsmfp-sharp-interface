@@ -25,6 +25,9 @@ Use the same --tmax as the norm test (the time at which the largest amplitude re
 import argparse, os, sys
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from frozen import fill_frozen  # noqa: E402
+
 
 def keyvals(path):
     d = {}
@@ -43,6 +46,12 @@ def load(d, band=0.0, r0=1.0):
     X = np.fromfile(os.path.join(d, "perturbation.bin"), "<f8").reshape((ns, nt), order="F")
     t = np.loadtxt(os.path.join(d, "times.txt"), comments="#", ndmin=1)
     t = t if t.ndim == 1 else t[:, -1]
+    if band > 0:  # frozen cells of the band, before the weighting; the band is used for the level set only (nc = 1)
+        rc = lo_r + (np.arange(nx) + 0.5) * (hi_r - lo_r) / nx
+        k = np.abs(rc - r0) < band * (hi_r - lo_r) / nx
+        Y = X.reshape(nc * ny, nx, nt).copy()
+        Y[:, k] = fill_frozen(Y[:, k])
+        X = Y.reshape(ns, nt)
     if info.get("weight", "none") == "none":
         r = (np.arange(nx) + 0.5) * (hi_r - lo_r) / nx + lo_r
         w = np.sqrt(np.tile(np.tile(r, ny), nc))

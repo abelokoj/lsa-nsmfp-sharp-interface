@@ -20,6 +20,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dispersion  # noqa: E402
+from frozen import fill_frozen  # noqa: E402
 from plot_mode_shape_archive import growth_rate_two_fluid, read_keyvals  # noqa: E402
 
 
@@ -42,13 +43,6 @@ def dmd_modes(archive, nharm, freq_rel=0.1):
         purity = power[n - 1] / np.sum(power)
         out.append((n, re, amp, purity))
     return out
-
-
-def fill_frozen(X):
-    """Give the exactly zero band cells of a level-set difference X[z, r, t] the mean of the nonzero cells of the same station. While the displacement is below about 0.01 cell the solver leaves the level set on one side of the interface unchanged (volume-fraction cut-off VOFTOL_SLOPES), so these zeros are not data."""
-    live = X != 0
-    n = live.sum(axis=1, keepdims=True)
-    return np.where(live, X, X.sum(axis=1, keepdims=True) / np.maximum(n, 1))
 
 
 def harmonic_dmd(export, nharm, zlen, t_max=None, skip_frac=0.1, band=2.0, r0=1.0, tol=1e-10, freq_rel=0.1):
