@@ -28,6 +28,13 @@ These draw the figures of Paper 1 in their published form, and overwrite the dis
 
 Fig. 7 (`ch5_mode_shapes`) is drawn by `thesis/make_dmd_evidence_figures.py`.
 
+## Paper 4 run design (`paper4/`)
+
+| Script | What it does |
+|---|---|
+| `paper4/design_windows.py` | the model of the fitting windows, and the Schroeder phases, used to choose the initial amplitudes of a broadband run |
+| `paper4/make_mode_table.py` | writes `paper4/broadband_modes_designW.txt`, the harmonics, amplitudes and phases of the broadband runs. The solver fork [amrex_implicit_interfaces](https://github.com/abelokoj/amrex_implicit_interfaces/tree/lsa-papers-456) (branch `lsa-papers-456`) reads it as `broadband_modes.txt` |
+
 ## Theory and checks
 
 | Script | What it does |

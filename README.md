@@ -10,7 +10,7 @@ The repository depends on one other code, the two-phase solver `amrex_implicit_i
 |---|---|
 | `LSA_Rayleigh_Fortran/src`, `tests`, `Makefile` | the analysis code (Fortran 2008, LAPACK): the twin differences, the interface-amplitude fit, the dynamic mode decomposition (DMD), the dispersion relations and the input decks of the solver, with its test suite |
 | `LSA_Rayleigh_Fortran/scripts` | the scripts that run the simulations under Slurm and analyse them |
-| `LSA_Rayleigh_Fortran/plotting` | the Python scripts that print the tables and draw the figures; `plotting/paper1/` holds the superposition test and the two schematic figures |
+| `LSA_Rayleigh_Fortran/plotting` | the Python scripts that print the tables and draw the figures; `plotting/paper1/` holds the superposition test and the two schematic figures, and `plotting/paper4/` the design of the broadband runs of a later paper |
 | `LSA_Rayleigh_Fortran/results` | the stored output of every run used in the paper: amplitude records, decomposition outputs, studies and run records |
 | `LSA_Rayleigh_Fortran/*.txt` | the case files, one line per simulation |
 | `LSA_Rayleigh_Fortran/reproduce_paper1.sh` | the commands of the three levels below |
